@@ -9,7 +9,9 @@ export type LinkFact =
   | { type: "language"; value: string }
   | { type: "pull" | "issue"; value: "open" | "closed" | "merged" | "draft" }
   | { type: "price"; value: string; discount?: number }
-  | { type: "free" };
+  | { type: "free" }
+  /** A Steam profile: its level, and the year the account was made. */
+  | { type: "level" | "since"; value: number };
 
 export interface LinkPreview {
   /** The link as written in the message; the card always opens and names this address. */
@@ -28,6 +30,10 @@ export interface LinkPreview {
   contentType?: string;
   /** The picture is too small for a wide cover (a profile photo): it goes beside the text. */
   small?: true;
+  /** A person's profile (Steam): their photo, with the frame and the background they chose there. */
+  profile?: true;
+  frame?: string | null;
+  background?: string | null;
   /** Channels: path on the annoy-server. DMs carry the picture apart (social/link-previews.ts). */
   image: string | null;
   icon: string | null;
@@ -41,6 +47,8 @@ export interface ResolvedLink {
   preview: LinkPreview;
   imageUrl: string | null;
   iconUrl: string | null;
+  frameUrl?: string | null;
+  backgroundUrl?: string | null;
 }
 
 export interface LinkResponse {
@@ -262,6 +270,42 @@ async function steam(raw: string, appId: string, get: LinkFetch, country: string
   };
 }
 
+interface SteamItem { image_small?: unknown; image_large?: unknown }
+/** A public Steam profile, without a key: the profile's XML, its equipped items and its mini profile. */
+async function steamProfile(raw: string, url: URL, get: LinkFetch): Promise<ResolvedLink | null> {
+  const path = /^\/(id\/[\w-]{1,64}|profiles\/\d{17})\/?$/.exec(url.pathname)?.[1];
+  if (!path) return null;
+  const answer = await get(`https://steamcommunity.com/${path}/?xml=1`, { accept: "text/xml", body: (type) => (/xml/i.test(type) ? 256 * 1024 : 0) });
+  if (!answer || answer.status !== 200) return null;
+  const xml = new TextDecoder().decode(answer.body);
+  // The first of each is the person's own; their groups come after.
+  const field = (name: string) => {
+    const from = xml.indexOf(`<${name}>`), to = from < 0 ? -1 : xml.indexOf(`</${name}>`, from);
+    return to < 0 ? "" : xml.slice(from + name.length + 2, to).replace(/^\s*<!\[CDATA\[/, "").replace(/\]\]>\s*$/, "");
+  };
+  const id = /^\d{17}$/.exec(field("steamID64"))?.[0];
+  const name = linkText(decode(field("steamID")), 200);
+  if (!id || !name) return null;
+  const [equipped, mini] = await Promise.all([
+    json<{ response?: { mini_profile_background?: SteamItem; avatar_frame?: SteamItem; animated_avatar?: SteamItem } }>(get, `https://api.steampowered.com/IPlayerService/GetProfileItemsEquipped/v1/?steamid=${id}`),
+    json<{ level?: unknown }>(get, `https://steamcommunity.com/miniprofile/${BigInt(id) - 76561197960265728n}/json`),
+  ]);
+  const item = (value: unknown) => (typeof value === "string" && /^items\/\d{1,10}\/[a-f0-9]{40}\.(?:png|jpg|gif)$/.test(value) ? `https://shared.fastly.steamstatic.com/community_assets/images/${value}` : null);
+  const items = equipped?.response;
+  const summary = linkText(decode(field("summary").slice(0, 4000).replace(/<[^<>]{0,500}>/g, " ")), 400);
+  const since = /\b(20\d\d)\b/.exec(field("memberSince"))?.[1];
+  const facts: LinkFact[] = [];
+  if (typeof mini?.level === "number" && Number.isSafeInteger(mini.level) && mini.level > 0) facts.push({ type: "level", value: mini.level });
+  if (since) facts.push({ type: "since", value: Number(since) });
+  return {
+    preview: { ...blank(raw, "Steam"), title: name, description: summary === "No information given." ? "" : summary, facts, profile: true },
+    imageUrl: item(items?.animated_avatar?.image_small) ?? absolute(field("avatarFull"), url.href),
+    iconUrl: "https://store.steampowered.com/favicon.ico",
+    frameUrl: item(items?.avatar_frame?.image_small),
+    backgroundUrl: item(items?.mini_profile_background?.image_large),
+  };
+}
+
 // The resolver ----------------------------------------------------------------
 
 const HTML_MAX = 1024 * 1024;
@@ -288,6 +332,10 @@ export async function resolveLink(raw: string, get: LinkFetch, country: string |
   const app = steamApp(url);
   if (app) {
     const card = await steam(raw, app, get, country);
+    if (card) return card;
+  }
+  if (host === "steamcommunity.com") {
+    const card = await steamProfile(raw, url, get);
     if (card) return card;
   }
   const github = host === "github.com" ? githubFacts(url, get) : Promise.resolve(null);
@@ -338,12 +386,14 @@ export function readLinkPreview(value: unknown, allowed: readonly string[]): Lin
     else if ((f.type === "pull" || f.type === "issue") && (f.value === "open" || f.value === "closed" || f.value === "merged" || f.value === "draft")) facts.push({ type: f.type, value: f.value });
     else if (f.type === "price" && linkText(f.value, 30)) facts.push({ type: "price", value: linkText(f.value, 30), ...(typeof f.discount === "number" && f.discount > 0 && f.discount <= 100 && { discount: Math.round(f.discount) }) });
     else if (f.type === "free") facts.push({ type: "free" });
+    else if ((f.type === "level" || f.type === "since") && typeof f.value === "number" && Number.isSafeInteger(f.value) && f.value >= 0) facts.push({ type: f.type, value: f.value });
   }
   return {
     url: r.url, kind, site: linkText(r.site, 60), title: linkText(r.title, 200), description: linkText(r.description, 400), author: linkText(r.author, 100),
     color: color(typeof r.color === "string" ? r.color : undefined), facts,
     ...(id && { youtubeId: id }),
     ...(kind === "page" && r.small === true && { small: true as const }),
+    ...(kind === "page" && r.profile === true && { profile: true as const }),
     ...(kind !== "page" && kind !== "youtube" && { contentType: typeof r.contentType === "string" && new RegExp(`^${kind}/[\\w.+-]{1,60}$`).test(r.contentType) ? r.contentType : `${kind}/*` }),
     image: null, icon: null,
   };

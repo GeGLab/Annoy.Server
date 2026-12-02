@@ -15,3 +15,5 @@ Cards are kept for 24 hours (1 hour when the site gave nothing) and pruned after
 READY announces `linkPreviews`.
 
 Validation: `npm run typecheck`, `node --import tsx --test tests/link-previews.test.ts`.
+
+Steam profiles also read the profile's XML, `GetProfileItemsEquipped` and the mini profile, all public and without a key; a Steam profile card may have `frame` and `background` pictures.

@@ -75,10 +75,10 @@ async function keepImage(url: string | null, size: number): Promise<{ id: string
 async function fetchPreview(url: string, country: string | null): Promise<LinkPreview | null> {
   const found = await resolveLink(url, get, country);
   if (!found) return null;
-  const [image, icon] = await Promise.all([keepImage(found.imageUrl, found.preview.kind === "image" ? 1600 : 960), keepImage(found.iconUrl, 128)]);
+  const [image, icon, frame, background] = await Promise.all([keepImage(found.imageUrl, found.preview.kind === "image" ? 1600 : 960), keepImage(found.iconUrl, 128), keepImage(found.frameUrl ?? null, 224), keepImage(found.backgroundUrl ?? null, 640)]);
   if (found.preview.kind === "image" && !image) return null;
   const path = (kept: { id: string } | null) => (kept ? `/api/link-previews/${kept.id}.webp` : null);
-  return { ...found.preview, ...(found.preview.kind === "page" && image && image.width < COVER_MIN_WIDTH && { small: true as const }), image: path(image), icon: path(icon) };
+  return { ...found.preview, ...(found.preview.kind === "page" && image && image.width < COVER_MIN_WIDTH && { small: true as const }), image: path(image), icon: path(icon), ...(frame && { frame: path(frame) }), ...(background && { background: path(background) }) };
 }
 
 const keyOf = (url: string) => createHash("sha256").update(url).digest("hex");
@@ -122,7 +122,7 @@ export async function pruneLinkPreviews(): Promise<void> {
   run("DELETE FROM link_previews WHERE fetched_at < ?", Date.now() - KEEP_MS);
   const used = new Set(all<{ data: string }>("SELECT data FROM link_previews WHERE data IS NOT NULL").flatMap((row) => {
     const card = JSON.parse(row.data) as LinkPreview;
-    return [card.image, card.icon].flatMap((path) => /([a-f0-9]{32})\.webp$/.exec(path ?? "")?.[1] ?? []);
+    return [card.image, card.icon, card.frame, card.background].flatMap((path) => /([a-f0-9]{32})\.webp$/.exec(path ?? "")?.[1] ?? []);
   }));
   for (const name of await readdir(directory).catch(() => [] as string[])) {
     if (used.has(name.replace(/\.webp$/, ""))) continue;

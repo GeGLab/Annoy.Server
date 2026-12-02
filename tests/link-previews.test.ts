@@ -205,3 +205,18 @@ test("cards and pictures of a week ago are removed", async () => {
   assert.equal(one<{ n: number }>("SELECT COUNT(*) AS n FROM link_previews")?.n, 0);
   assert.deepEqual(await readdir(folder), []);
 });
+
+test("a Steam profile: name, level, year, frame and background of the person, and only Steam's own pictures", async () => {
+  const id = "76561197960265729", item = (n: string) => `items/10/${n.repeat(40)}.png`, cdn = "https://shared.fastly.steamstatic.com/community_assets/images/";
+  const answers: Record<string, [string, string]> = {
+    "https://steamcommunity.com/id/ana/?xml=1": ["text/xml", `<profile><steamID64>${id}</steamID64><steamID><![CDATA[Ana &amp; cia]]></steamID><avatarFull><![CDATA[https://avatars.example/a_full.jpg]]></avatarFull><memberSince>April 12, 2013</memberSince><summary><![CDATA[oi <b>gente</b>]]></summary><groups><group><avatarFull>https://grupo.example/g.jpg</avatarFull></group></groups></profile>`],
+    [`https://api.steampowered.com/IPlayerService/GetProfileItemsEquipped/v1/?steamid=${id}`]: ["application/json", JSON.stringify({ response: { avatar_frame: { image_small: item("a") }, mini_profile_background: { image_large: "https://mau.example/x.png" }, animated_avatar: {} } })],
+    "https://steamcommunity.com/miniprofile/1/json": ["application/json", '{"level":10}'],
+  };
+  const steam: LinkFetch = async (url, options) => { const a = answers[url]; return a ? { url, status: 200, type: a[0], body: options.body(a[0]) ? new TextEncoder().encode(a[1]) : new Uint8Array() } : null; };
+  const found = await resolveLink("https://steamcommunity.com/id/ana/", steam);
+  assert.deepEqual([found?.preview.title, found?.preview.site, found?.preview.description, found?.preview.profile], ["Ana & cia", "Steam", "oi gente", true]);
+  assert.deepEqual(found?.preview.facts, [{ type: "level", value: 10 }, { type: "since", value: 2013 }]);
+  assert.deepEqual([found?.imageUrl, found?.frameUrl, found?.backgroundUrl], ["https://avatars.example/a_full.jpg", cdn + item("a"), null]);
+  assert.deepEqual(readLinkPreview(found!.preview, ["https://steamcommunity.com/id/ana/"])?.facts, found?.preview.facts);
+});
