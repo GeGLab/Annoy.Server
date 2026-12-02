@@ -77,6 +77,7 @@ export interface MessageRow {
   mention_ids: string;
   mentions_everyone: number;
   integration?: string | null;
+  previews_off?: number;
 }
 interface AttachmentRow {
   id: string;
@@ -402,6 +403,7 @@ export function hydrate(rows: MessageRow[]): Message[] {
     mentionIds: JSON.parse(r.mention_ids) as string[],
     mentionsEveryone: r.mentions_everyone === 1,
     ...(r.integration && { integration: JSON.parse(r.integration) as Message["integration"] }),
+    ...(r.previews_off === 1 && { previewsOff: true }),
   }));
 }
 
