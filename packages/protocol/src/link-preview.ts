@@ -68,10 +68,10 @@ const URL_TOKEN = /https?:\/\/[^\s<]+/g;
 // Drawn by the app in their own way: GIFs and stickers.
 const OWN_LINK = /^https:\/\/giphy\.com\/gifs\/[a-zA-Z0-9]{1,100}$|^https?:\/\/[^/\s?#@]+\/(?:i\/[a-f0-9]{40}\.(?:png|jpg|webp|gif)|api\/stickers\/[a-f0-9]{32}\.webp)$/;
 
-/** The links of a message that get a card: the first three different ones, outside code. */
+/** The links of a message that get a card: the first three different ones, outside code and spoilers. */
 export function previewableLinks(content: string): string[] {
   if (!content.includes("http")) return [];
-  const text = content.replace(/```[\s\S]*?```/g, " ").replace(/`[^`\n]+`/g, " ");
+  const text = content.replace(/```[\s\S]*?```/g, " ").replace(/`[^`\n]+`/g, " ").replace(/\|\|[\s\S]+?\|\|/g, " ");
   const found: string[] = [];
   for (const [token] of text.matchAll(URL_TOKEN)) {
     // Same trim the message text uses; markdown marks around a link are not part of it either.

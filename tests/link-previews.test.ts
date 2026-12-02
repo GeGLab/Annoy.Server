@@ -87,6 +87,7 @@ test("a page without a cover gets its favicon.ico, and a small picture is marked
 
 test("links: three different ones, outside code, without the app's own GIFs and stickers", () => {
   assert.deepEqual(previewableLinks("a https://a.example/x, https://a.example/x `https://code.example` ```\nhttps://block.example\n``` (https://b.example/y) https://c.example https://d.example"), ["https://a.example/x", "https://b.example/y", "https://c.example"]);
+  assert.deepEqual(previewableLinks("||https://secret.example|| [site](https://a.example/x)"), ["https://a.example/x"]);
   assert.deepEqual(previewableLinks("https://giphy.com/gifs/abc123 https://cdn.example/i/" + "a".repeat(40) + ".webp"), []);
   for (const bad of ["http://127.0.0.1/", "http://2130706433/", "http://0x7f.1/", "http://localhost/", "http://router.lan/", "http://[::1]/", "https://a.example:8443/", "https://user:pw@a.example/", "file:///etc/passwd", "http://intranet/"]) assert.equal(linkUrl(bad), null, bad);
 });
