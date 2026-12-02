@@ -258,7 +258,7 @@ async function steam(raw: string, appId: string, get: LinkFetch, country: string
   return {
     preview: { ...blank(raw, "Steam"), title: linkText(data.name, 200), description: linkText(decode(String(data.short_description ?? "")), 400), color: "#1b2838", facts },
     imageUrl: absolute(typeof data.header_image === "string" ? data.header_image : undefined, raw),
-    iconUrl: "https://store.akamai.steamstatic.com/public/shared/images/responsive/share_steam_logo.png",
+    iconUrl: "https://store.steampowered.com/favicon.ico",
   };
 }
 
@@ -318,7 +318,8 @@ export async function resolveLink(raw: string, get: LinkFetch, country: string |
   // Raster icons only, the largest kinds first; a site that names none may still have the usual file.
   const icons = head.links.filter((l) => /(^|\s)(icon|apple-touch-icon)(\s|$)/.test(l.rel) && !/svg/.test(l.type) && !/\.svg(\?|$)/i.test(l.href));
   const icon = icons.find((l) => l.rel.includes("apple")) ?? icons.find((l) => !/\.ico(\?|$)/i.test(l.href)) ?? icons[0];
-  return { preview, imageUrl, iconUrl: absolute(icon?.href ?? "/favicon.ico", page.url) };
+  // GitHub's usual icon is black on nothing: it disappears on a dark card.
+  return { preview, imageUrl, iconUrl: host === "github.com" ? "https://github.com/fluidicon.png" : absolute(icon?.href ?? "/favicon.ico", page.url) };
 }
 
 /** A preview that came from another person (inside a DM): only well-formed, bounded values pass. */
