@@ -3,7 +3,7 @@
 import { createHash } from "node:crypto";
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { previewableLinks, previewVaries, resolveLink, type LinkFetch, type LinkPreview } from "@annoy/protocol";
+import { COVER_MIN_WIDTH, previewableLinks, previewVaries, readIco, resolveLink, type LinkFetch, type LinkPreview } from "@annoy/protocol";
 import sharp from "sharp";
 import { config } from "./config.ts";
 import { all, one, run } from "./db.ts";
@@ -50,14 +50,15 @@ function limit(userId: string): void {
 }
 
 /** The picture re-encoded as WebP; its name is its content, so the same picture is one file. */
-async function keepImage(url: string | null, size: number): Promise<string | null> {
+async function keepImage(url: string | null, size: number): Promise<{ id: string; width: number } | null> {
   if (!url) return null;
-  const res = await get(url, { accept: "image/webp,image/png,image/jpeg,image/gif", body: (type) => (/^image\/(png|jpe?g|gif|webp|avif)\b/i.test(type) ? IMAGE_MAX : 0) });
+  const res = await get(url, { accept: "image/webp,image/png,image/jpeg,image/gif", body: (type) => (/^image\/(png|jpe?g|gif|webp|avif|x-icon|vnd\.microsoft\.icon)\b/i.test(type) ? IMAGE_MAX : 0) });
   if (!res || res.status !== 200 || !res.body.length || res.body.length >= IMAGE_MAX) return null;
   try {
-    const image = sharp(res.body, { limitInputPixels: 40_000_000, animated: true });
+    const ico = /icon/i.test(res.type) ? readIco(res.body) : null;
+    const image = ico && "rgba" in ico ? sharp(ico.rgba, { raw: { width: ico.width, height: ico.height, channels: 4 } }) : sharp(ico ? ico.png : res.body, { limitInputPixels: 40_000_000, animated: true });
     const meta = await image.metadata();
-    if (!meta.format || !["png", "jpeg", "gif", "webp", "heif"].includes(meta.format) || (meta.pages ?? 1) > 200) return null;
+    if (!meta.format || !["png", "jpeg", "gif", "webp", "heif", "raw"].includes(meta.format) || (meta.pages ?? 1) > 200) return null;
     const bytes = await image.rotate().resize(size, size, { fit: "inside", withoutEnlargement: true }).webp({ quality: 82, loop: 0 }).toBuffer();
     const id = createHash("sha256").update(bytes).digest("hex").slice(0, 32);
     await mkdir(directory, { recursive: true });
@@ -65,7 +66,7 @@ async function keepImage(url: string | null, size: number): Promise<string | nul
     const temporary = join(directory, `${secretId()}.tmp`);
     await writeFile(temporary, bytes, { flag: "wx", mode: 0o600 });
     await rename(temporary, join(directory, `${id}.webp`));
-    return id;
+    return { id, width: meta.width ?? 0 };
   } catch {
     return null;
   }
@@ -74,10 +75,10 @@ async function keepImage(url: string | null, size: number): Promise<string | nul
 async function fetchPreview(url: string, country: string | null): Promise<LinkPreview | null> {
   const found = await resolveLink(url, get, country);
   if (!found) return null;
-  const [image, icon] = await Promise.all([keepImage(found.imageUrl, found.preview.kind === "image" ? 1600 : 960), keepImage(found.iconUrl, 64)]);
+  const [image, icon] = await Promise.all([keepImage(found.imageUrl, found.preview.kind === "image" ? 1600 : 960), keepImage(found.iconUrl, 128)]);
   if (found.preview.kind === "image" && !image) return null;
-  const path = (id: string | null) => (id ? `/api/link-previews/${id}.webp` : null);
-  return { ...found.preview, image: path(image), icon: path(icon) };
+  const path = (kept: { id: string } | null) => (kept ? `/api/link-previews/${kept.id}.webp` : null);
+  return { ...found.preview, ...(found.preview.kind === "page" && image && image.width < COVER_MIN_WIDTH && { small: true as const }), image: path(image), icon: path(icon) };
 }
 
 const keyOf = (url: string) => createHash("sha256").update(url).digest("hex");

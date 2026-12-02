@@ -6,13 +6,13 @@ import { basename, dirname, join, resolve } from "node:path";
 import Fastify from "fastify";
 import multipart from "@fastify/multipart";
 import sharp from "sharp";
-import { countryOf, linkText, linkUrl, previewableLinks, readHead, readLinkPreview, resolveLink, type LinkFetch } from "@annoy/protocol";
+import { countryOf, linkText, linkUrl, previewableLinks, readHead, readIco, readLinkPreview, resolveLink, type LinkFetch } from "@annoy/protocol";
 
 const root = resolve(tmpdir()), directory = await mkdtemp(join(root, "annoy-previews-test-"));
 process.env.ANNOY_ACCOUNT_MODE = "local";
 process.env.ANNOY_DATA_DIR = directory;
 const { db, run, one } = await import("../src/db.ts"), { channelRoutes } = await import("../src/routes/channels.ts"), { createSession } = await import("../src/auth.ts"), { HttpError } = await import("../src/errors.ts"), { Permission } = await import("@annoy/protocol");
-const { pruneLinkPreviews, setLinkFetch } = await import("../src/link-previews.ts"), { createLinkFetch } = await import("../src/link-fetch.ts");
+const { previewOf, pruneLinkPreviews, setLinkFetch } = await import("../src/link-previews.ts"), { createLinkFetch } = await import("../src/link-fetch.ts");
 
 const app = Fastify();
 await app.register(multipart);
@@ -56,6 +56,34 @@ const fake: LinkFetch = async (url, options) => {
   return { url, status: site.status ?? 200, type: site.type, body: new Uint8Array(Buffer.from(site.body)).subarray(0, Math.max(0, max)) };
 };
 setLinkFetch(fake);
+
+/** A .ico with one 32-bit picture of one colour, the way most sites make them. */
+function ico(size: number, [r, g, b]: [number, number, number]): Buffer {
+  const header = Buffer.alloc(22 + 40);
+  header.writeUInt16LE(1, 2); header.writeUInt16LE(1, 4);
+  header[6] = size; header[7] = size;
+  header.writeUInt32LE(40 + size * size * 4, 14); header.writeUInt32LE(22, 18);
+  header.writeUInt32LE(40, 22); header.writeInt32LE(size, 26); header.writeInt32LE(size * 2, 30); header.writeUInt16LE(1, 34); header.writeUInt16LE(32, 36);
+  return Buffer.concat([header, Buffer.alloc(size * size * 4, Buffer.from([b, g, r, 255]))]);
+}
+
+test("a page without a cover gets its favicon.ico, and a small picture is marked as such", async () => {
+  sites["https://plain.example/"] = { type: "text/html", body: "<title>Plain</title>" };
+  sites["https://plain.example/favicon.ico"] = { type: "image/x-icon", body: ico(32, [10, 120, 250]) };
+  sites["https://perfil.example/"] = { type: "text/html", body: '<title>Perfil</title><meta property="og:image" content="/eu.png">' };
+  sites["https://perfil.example/eu.png"] = { type: "image/png", body: await sharp({ create: { width: 184, height: 184, channels: 3, background: "#303030" } }).png().toBuffer() };
+  const plain = await previewOf("https://plain.example/", "member");
+  assert.equal(plain?.image, null);
+  const icon = await app.inject({ url: plain!.icon!.replace("/api", "") });
+  const { data, info } = await sharp(icon.rawPayload).raw().toBuffer({ resolveWithObject: true });
+  assert.equal(info.width, 32);
+  assert.ok(Math.abs(data[0]! - 10) < 12 && Math.abs(data[1]! - 120) < 12 && Math.abs(data[2]! - 250) < 12, [...data.subarray(0, 3)].join());
+  const profile = await previewOf("https://perfil.example/", "member");
+  assert.equal(profile?.small, true);
+  assert.ok(profile?.image);
+  // Broken files are no icon, never an error.
+  for (const bad of [Buffer.alloc(0), Buffer.from([0, 0, 1, 0, 255, 255]), ico(32, [0, 0, 0]).subarray(0, 100)]) assert.equal(readIco(bad), null);
+});
 
 test("links: three different ones, outside code, without the app's own GIFs and stickers", () => {
   assert.deepEqual(previewableLinks("a https://a.example/x, https://a.example/x `https://code.example` ```\nhttps://block.example\n``` (https://b.example/y) https://c.example https://d.example"), ["https://a.example/x", "https://b.example/y", "https://c.example"]);

@@ -26,10 +26,15 @@ export interface LinkPreview {
   youtubeId?: string;
   /** Content type of a direct image, video or audio link. */
   contentType?: string;
+  /** The picture is too small for a wide cover (a profile photo): it goes beside the text. */
+  small?: true;
   /** Channels: path on the annoy-server. DMs carry the picture apart (social/link-previews.ts). */
   image: string | null;
   icon: string | null;
 }
+
+/** A page's picture narrower than this would be blurred as a cover. */
+export const COVER_MIN_WIDTH = 400;
 
 /** What the resolver found: the pictures are still addresses on the site. */
 export interface ResolvedLink {
@@ -310,9 +315,10 @@ export async function resolveLink(raw: string, get: LinkFetch, country: string |
   const imageUrl = absolute(meta("og:image:secure_url", "og:image", "og:image:url", "twitter:image", "twitter:image:src"), page.url);
   if (!preview.title && !imageUrl) return null;
   preview.title ||= host;
-  // Raster icons only; the app has its own globe for the rest.
-  const icons = head.links.filter((l) => /(^|\s)(icon|apple-touch-icon)(\s|$)/.test(l.rel) && !/svg/.test(l.type) && !/\.(svg|ico)(\?|$)/i.test(l.href));
-  return { preview, imageUrl, iconUrl: absolute((icons.find((l) => l.rel.includes("apple")) ?? icons[0])?.href, page.url) };
+  // Raster icons only, the largest kinds first; a site that names none may still have the usual file.
+  const icons = head.links.filter((l) => /(^|\s)(icon|apple-touch-icon)(\s|$)/.test(l.rel) && !/svg/.test(l.type) && !/\.svg(\?|$)/i.test(l.href));
+  const icon = icons.find((l) => l.rel.includes("apple")) ?? icons.find((l) => !/\.ico(\?|$)/i.test(l.href)) ?? icons[0];
+  return { preview, imageUrl, iconUrl: absolute(icon?.href ?? "/favicon.ico", page.url) };
 }
 
 /** A preview that came from another person (inside a DM): only well-formed, bounded values pass. */
@@ -336,7 +342,36 @@ export function readLinkPreview(value: unknown, allowed: readonly string[]): Lin
     url: r.url, kind, site: linkText(r.site, 60), title: linkText(r.title, 200), description: linkText(r.description, 400), author: linkText(r.author, 100),
     color: color(typeof r.color === "string" ? r.color : undefined), facts,
     ...(id && { youtubeId: id }),
+    ...(kind === "page" && r.small === true && { small: true as const }),
     ...(kind !== "page" && kind !== "youtube" && { contentType: typeof r.contentType === "string" && new RegExp(`^${kind}/[\\w.+-]{1,60}$`).test(r.contentType) ? r.contentType : `${kind}/*` }),
     image: null, icon: null,
   };
+}
+
+/**
+ * The largest picture of a .ico file: a PNG as it is, or 32-bit pixels. Older palettes are left out (null).
+ * Only for the server: browsers decode .ico themselves.
+ */
+export function readIco(file: Uint8Array): { png: Uint8Array } | { width: number; height: number; rgba: Uint8Array } | null {
+  const view = new DataView(file.buffer, file.byteOffset, file.byteLength);
+  if (file.length < 6 || view.getUint16(0, true) !== 0 || view.getUint16(2, true) !== 1) return null;
+  const entries = Array.from({ length: Math.min(view.getUint16(4, true), 32) }, (_, i) => 6 + i * 16)
+    .filter((at) => at + 16 <= file.length)
+    .map((at) => ({ width: file[at] || 256, size: view.getUint32(at + 8, true), offset: view.getUint32(at + 12, true) }))
+    .filter((e) => e.size > 40 && e.offset + e.size <= file.length)
+    .sort((a, b) => b.width - a.width);
+  for (const { size, offset } of entries) {
+    if (view.getUint32(offset) === 0x89504e47) return { png: file.subarray(offset, offset + size) };
+    const width = view.getInt32(offset + 4, true), height = view.getInt32(offset + 8, true) / 2;
+    const pixels = offset + view.getUint32(offset, true);
+    if (view.getUint16(offset + 14, true) !== 32 || width < 1 || width > 256 || height < 1 || height > 256 || !Number.isInteger(height) || pixels + width * height * 4 > offset + size) continue;
+    const rgba = new Uint8Array(width * height * 4);
+    // Rows go from the bottom up, as blue, green, red, alpha.
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const from = pixels + ((height - 1 - y) * width + x) * 4, to = (y * width + x) * 4;
+      rgba[to] = file[from + 2]!; rgba[to + 1] = file[from + 1]!; rgba[to + 2] = file[from]!; rgba[to + 3] = file[from + 3]!;
+    }
+    return { width, height, rgba };
+  }
+  return null;
 }
