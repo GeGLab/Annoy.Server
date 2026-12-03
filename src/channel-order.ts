@@ -3,7 +3,7 @@ import { all, one, run, tx } from "./db.ts";
 import { badRequest, HttpError } from "./errors.ts";
 
 /** Text-like rooms are named in the Discord style: lowercase, dashes, no spaces. */
-export const SLUG_TYPES = new Set<ChannelType>(["text", "files", "code"]);
+export const SLUG_TYPES = new Set<ChannelType>(["text", "files", "code", "torrent"]);
 export const slug = (s: string) =>
   s
     .trim()

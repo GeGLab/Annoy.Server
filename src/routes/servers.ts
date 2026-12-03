@@ -54,10 +54,11 @@ function stickerList(req: FastifyRequest, serverId: string): ServerStickerList {
 }
 const createChannel = z.object({
   name,
-  type: z.enum(["category", "text", "voice", "files", "code", "theater", "song"]),
+  type: z.enum(["category", "text", "voice", "files", "code", "theater", "song", "torrent"]),
   parentId: z.string().nullable().optional(),
   topic: z.string().max(LIMITS.topicMax).optional(),
   categoryKind: z.enum(["mixed", "text", "voice"]).optional(),
+  torrentNetwork: z.enum(["full", "trackers", "off"]).optional(),
 });
 const createRole = z.object({ name, color: color.optional(), permissions: permissions.optional() });
 const patchRole = z.object({
@@ -344,6 +345,7 @@ export function serverRoutes(app: FastifyInstance): void {
     requireFreeChannelName(serverId, body.type, channelName(body.type, body.name), parentId);
     const id = insertChannel(serverId, body.type, body.name, parentId, body.topic ?? "", userId);
     if (body.type === "category" && body.categoryKind && body.categoryKind !== "mixed") run("UPDATE channels SET category_kind = ? WHERE id = ?", body.categoryKind, id);
+    if (body.type === "torrent" && body.torrentNetwork) run("UPDATE channels SET torrent_network = ? WHERE id = ?", body.torrentNetwork, id);
     serverChanged(serverId);
     return getChannels(serverId).find((c) => c.id === id);
   });

@@ -23,7 +23,7 @@ export function channelPermissions(channel: Channel, userId: string): number {
   if (!serverId) return 0;
   const server = getServer(serverId);
   if (!server || !isMember(serverId, userId)) return 0;
-  return computePermissions({
+  const perms = computePermissions({
     ownerId: server.ownerId,
     userId,
     everyoneRoleId: serverId,
@@ -31,6 +31,8 @@ export function channelPermissions(channel: Channel, userId: string): number {
     memberRoleIds: memberRoleIds(serverId, userId),
     overwrites: channel.overwrites,
   });
+  // A torrent room is hidden like a channel without VIEW_CHANNEL, in every list and event.
+  return channel.type === "torrent" && !has(perms, Permission.VIEW_TORRENTS) ? perms & ~Permission.VIEW_CHANNEL : perms;
 }
 
 export function requireServer(serverId: string, userId: string, flag = 0): { server: ServerSummary; perms: number } {

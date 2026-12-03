@@ -235,7 +235,7 @@ function importStructure(r: Running, req: ImportRequest, guild: DGuild, channels
       sid = newId();
       const name = req.target.name.trim().slice(0, LIMITS.nameMax) || guild.name;
       run("INSERT INTO servers (id, name, owner_id, created_at) VALUES (?, ?, ?, ?)", sid, name, userId, t);
-      const basePerms = everyone && selectedRoles.has(everyone.id) ? mapPermissions(everyone.permissions) : DEFAULT_EVERYONE_PERMISSIONS;
+      const basePerms = everyone && selectedRoles.has(everyone.id) ? mapPermissions(everyone.permissions) | Permission.VIEW_TORRENTS | Permission.ADD_TORRENTS : DEFAULT_EVERYONE_PERMISSIONS;
       run("INSERT INTO roles (id, server_id, name, color, permissions, position) VALUES (?, ?, '@everyone', NULL, ?, 0)", sid, sid, basePerms);
       run("INSERT INTO members (server_id, user_id, nick, joined_at) VALUES (?, ?, NULL, ?)", sid, userId, t);
     } else {

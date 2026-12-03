@@ -58,6 +58,16 @@ if (process.env.ANNOY_GLOBAL !== undefined) {
   throw new Error("ANNOY_ACCOUNT_MODE: remove legacy ANNOY_GLOBAL and explicitly configure global or local");
 }
 
+function parseTorrentProxy(raw: string): { host: string; port: number; username: string; password: string } | null {
+  if (!raw) return null;
+  // The value may hold a password, so it never goes into the error.
+  const url = URL.parse(raw);
+  if (!url || url.protocol !== "socks5:" || !url.hostname) throw new Error("ANNOY_TORRENT_PROXY must look like socks5://user:password@host:1080");
+  return { host: url.hostname.replace(/^\[|\]$/g, ""), port: Number(url.port) || 1080, username: decodeURIComponent(url.username), password: decodeURIComponent(url.password) };
+}
+const torrentProxy = parseTorrentProxy(env("ANNOY_TORRENT_PROXY", ""));
+if (torrentProxy && env("ANNOY_TORRENT_INTERFACE", "")) throw new Error("Set only one of ANNOY_TORRENT_PROXY and ANNOY_TORRENT_INTERFACE");
+
 export const config = {
   trustedProxies:trustedProxies(process.env.ANNOY_TRUSTED_PROXIES),
   accountMode: accountMode as "global" | "local",
@@ -81,6 +91,11 @@ export const config = {
   publicUrl: process.env.ANNOY_PUBLIC_URL?secureServiceUrl(process.env.ANNOY_PUBLIC_URL):'',
   /** devannoy: the store catalog of integrations. Read only in Annoy-account mode. */
   storeUrl: env("ANNOY_STORE_URL", "https://devannoy.geg.dev.br").replace(/\/+$/, ""),
+  /** Torrent rooms leave only through this proxy or VPN interface when set; a failure never falls back to the real address. */
+  torrents: {
+    proxy: torrentProxy,
+    interface: env("ANNOY_TORRENT_INTERFACE", ""),
+  },
   /** Optional: OpenID linking works without a key; online game lookup needs one. */
   steamApiKey: env("ANNOY_STEAM_API_KEY", ""),
   /** "Entrar com Discord" is offered only when both are set. */

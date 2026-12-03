@@ -34,6 +34,7 @@ import { searchRoutes } from "./routes/search.ts";
 import { profileRoutes } from "./routes/profiles.ts";
 import { codeRoutes } from "./code.ts";
 import { playbackRoutes } from "./playback.ts";
+import { startTorrents, torrentRoutes } from "./torrents.ts";
 import { startTempRooms, tempRoomRoutes } from "./rooms.ts";
 import { startVoice, stopVoice, voiceAddresses } from "./voice-backend.ts";
 
@@ -94,6 +95,7 @@ if (ignored.length) app.log.warn(`Configurações salvas pelo app ignoradas (${i
 registerGateway(app);
 whenServing(startTempRooms);
 whenServing(startLinkPreviews);
+whenServing(startTorrents);
 await app.register(
   async (api) => {
     authRoutes(api);
@@ -115,6 +117,7 @@ await app.register(
     integrationRoutes(api);
     playbackRoutes(api);
     codeRoutes(api);
+    torrentRoutes(api);
     tempRoomRoutes(api);
     await api.register(adminRoutes);
   },

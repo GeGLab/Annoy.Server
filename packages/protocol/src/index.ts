@@ -2,6 +2,8 @@
 // The server is the authority; the client uses the same permission
 // computation only to decide which controls to show.
 
+import type { TorrentNetwork } from "./torrents.ts";
+
 export const PROTOCOL_VERSION = 2;
 
 // ---------------------------------------------------------------------------
@@ -30,6 +32,10 @@ export const Permission = {
   MANAGE_STICKERS: 1 << 16,
   /** Call the integrations installed on the server. */
   USE_INTEGRATIONS: 1 << 17,
+  /** See torrent rooms; without it the room does not exist for the member. */
+  VIEW_TORRENTS: 1 << 18,
+  /** Share torrents in the torrent rooms the member sees. */
+  ADD_TORRENTS: 1 << 19,
 } as const;
 
 export type PermissionName = keyof typeof Permission;
@@ -43,7 +49,9 @@ export const DEFAULT_EVERYONE_PERMISSIONS =
   Permission.CONNECT |
   Permission.SPEAK |
   Permission.STREAM |
-  Permission.CREATE_INVITE;
+  Permission.CREATE_INVITE |
+  Permission.VIEW_TORRENTS |
+  Permission.ADD_TORRENTS;
 
 export const PERMISSION_LABELS: Record<PermissionName, string> = {
   VIEW_CHANNEL: "Ver canais",
@@ -64,6 +72,8 @@ export const PERMISSION_LABELS: Record<PermissionName, string> = {
   STREAM: "Transmitir câmera e tela",
   MANAGE_STICKERS: "Gerenciar figurinhas",
   USE_INTEGRATIONS: "Usar integrações",
+  VIEW_TORRENTS: "Ver torrents",
+  ADD_TORRENTS: "Adicionar torrents",
 };
 
 export function has(perms: number, flag: number): boolean {
@@ -174,12 +184,12 @@ export interface ServerSummaryPage {
   total: number;
 }
 
-export type ChannelType = "category" | "text" | "voice" | "dm" | "files" | "code" | "theater" | "song";
+export type ChannelType = "category" | "text" | "voice" | "dm" | "files" | "code" | "theater" | "song" | "torrent";
 
 /** Channel types people join with voice (theater rooms also stream and watch together). */
 export const VOICE_CHANNEL_TYPES: readonly ChannelType[] = ["voice", "theater"];
 export const isVoiceChannel = (type: ChannelType) => VOICE_CHANNEL_TYPES.includes(type);
-/** What a category holds: any room, only text-like rooms (text, files, code, song) or only voice rooms (voice, theater). */
+/** What a category holds: any room, only text-like rooms (text, files, code, song, torrent) or only voice rooms (voice, theater). */
 export type CategoryKind = "mixed" | "text" | "voice";
 export const CATEGORY_KINDS: readonly CategoryKind[] = ["mixed", "text", "voice"];
 export const categoryAccepts = (kind: CategoryKind | undefined, type: ChannelType) =>
@@ -212,6 +222,10 @@ export interface Channel {
   messageTtlMs?: number;
   /** Categories only: which rooms they take. Absent: mixed. */
   categoryKind?: CategoryKind;
+  /** Torrent rooms: how far this server talks to the torrent network for the room. */
+  torrentNetwork?: TorrentNetwork;
+  /** Torrent rooms: who created it; only they and the server owner change torrentNetwork. */
+  createdBy?: string;
 }
 
 /** Lifetimes the server admins can choose for a text channel: 1 hour, 1 day, 7 days. */
@@ -714,7 +728,7 @@ export type GatewayEvent =
         relationships: Relationship[];
         presences: Record<string, Presence>;
         activities?: Record<string, UserActivity[]>;
-        instance: { isAdmin: boolean; registration: RegistrationMode; voiceBackend: VoiceBackend; activityArtwork?: boolean; steamConnection?: boolean; serverOwnership?: boolean; developmentActivity?: boolean; directCalls?: boolean; socialProfiles?: boolean; groupActivity?: boolean; reactions?: boolean; /** A reaction can be a sticker link (POST /channels/:id/messages/:messageId/reactions). */ stickerReactions?: boolean; serverIcons?: boolean; /** Servers can have a fixed cover image (POST /servers/:id/banner, PATCH bannerUrl: null). */ serverBanners?: boolean; gifSearch?: boolean; /** Servers have their own sticker packs (/servers/:id/stickers). */ serverStickers?: boolean; presenceStatus?: boolean; manualPresence?: boolean; channelTypes?: boolean; /** POST /channels/:id/move reorders rooms; names are unique per type and place. */ channelOrder?: boolean; /** Categories can take only text or only voice rooms (Channel.categoryKind). */ categoryKinds?: boolean; codeChannels?: boolean; historyWindow?: boolean; messagePins?: boolean; /** Store integrations installed per server (/servers/:id/integrations). */ integrations?: boolean; /** Link cards: GET /channels/:id/messages/:messageId/previews and friends. */ linkPreviews?: boolean; /** PUT /servers/:id/read-state marks every visible channel read without fetching messages. */ serverReadState?: boolean; profileDetails?: boolean; extendedActivity?: boolean; /** Friends, DMs, status and direct calls live in the Annoy cloud, not on this server (TODO item 1). */ annoySocial?: boolean };
+        instance: { isAdmin: boolean; registration: RegistrationMode; voiceBackend: VoiceBackend; activityArtwork?: boolean; steamConnection?: boolean; serverOwnership?: boolean; developmentActivity?: boolean; directCalls?: boolean; socialProfiles?: boolean; groupActivity?: boolean; reactions?: boolean; /** A reaction can be a sticker link (POST /channels/:id/messages/:messageId/reactions). */ stickerReactions?: boolean; serverIcons?: boolean; /** Servers can have a fixed cover image (POST /servers/:id/banner, PATCH bannerUrl: null). */ serverBanners?: boolean; gifSearch?: boolean; /** Servers have their own sticker packs (/servers/:id/stickers). */ serverStickers?: boolean; presenceStatus?: boolean; manualPresence?: boolean; channelTypes?: boolean; /** POST /channels/:id/move reorders rooms; names are unique per type and place. */ channelOrder?: boolean; /** Torrent rooms: /channels/:id/torrents. */ torrents?: boolean; /** Categories can take only text or only voice rooms (Channel.categoryKind). */ categoryKinds?: boolean; codeChannels?: boolean; historyWindow?: boolean; messagePins?: boolean; /** Store integrations installed per server (/servers/:id/integrations). */ integrations?: boolean; /** Link cards: GET /channels/:id/messages/:messageId/previews and friends. */ linkPreviews?: boolean; /** PUT /servers/:id/read-state marks every visible channel read without fetching messages. */ serverReadState?: boolean; profileDetails?: boolean; extendedActivity?: boolean; /** Friends, DMs, status and direct calls live in the Annoy cloud, not on this server (TODO item 1). */ annoySocial?: boolean };
       };
     }
   | { t: "HEARTBEAT_ACK"; d: null }
@@ -748,6 +762,8 @@ export type GatewayEvent =
   | { t: "INVALID_SESSION"; d: { reason: string } }
   | { t: "IMPORT_PROGRESS"; d: ImportJob }
   | { t: "PLAYBACK_UPDATE"; d: PlaybackState }
+  /** A torrent room changed (added, removed, metadata or seeders): read its list again. */
+  | { t: "TORRENTS_UPDATE"; d: { channelId: string } }
   /** A code channel's files (`paths`) or Git state changed. */
   | { t: "CODE_UPDATE"; d: { channelId: string; repo: CodeRepo; paths: string[]; by: string | null } };
 
@@ -915,3 +931,4 @@ export const LIMITS = {
 
 export * from "./integrations.ts";
 export * from "./link-preview.ts";
+export * from "./torrents.ts";
