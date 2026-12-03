@@ -251,6 +251,35 @@ db.exec("UPDATE users SET global_id = NULL WHERE username LIKE 'deleted.%' AND g
 if (!channelColumns.includes("message_ttl_ms")) db.exec("ALTER TABLE channels ADD COLUMN message_ttl_ms INTEGER");
 // Categories that take only text or only voice rooms; NULL is mixed.
 if (!channelColumns.includes("category_kind")) db.exec("ALTER TABLE channels ADD COLUMN category_kind TEXT");
+if (!channelColumns.includes("torrent_network")) db.exec("ALTER TABLE channels ADD COLUMN torrent_network TEXT");
+db.exec(`CREATE TABLE IF NOT EXISTS torrents (
+  id            TEXT PRIMARY KEY,
+  channel_id    TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+  author_id     TEXT REFERENCES users(id) ON DELETE SET NULL,
+  added_at      TEXT NOT NULL,
+  description   TEXT NOT NULL DEFAULT '',
+  name          TEXT NOT NULL,
+  info_hash     TEXT,
+  info_hash_v2  TEXT,
+  trackers      TEXT NOT NULL,
+  size          INTEGER,
+  file_count    INTEGER,
+  meta          TEXT,
+  sensitive     INTEGER NOT NULL DEFAULT 0,
+  meta_tries    INTEGER NOT NULL DEFAULT 0,
+  seeders       INTEGER,
+  leechers      INTEGER,
+  completed     INTEGER,
+  checked_at    INTEGER,
+  scraped_at    INTEGER NOT NULL DEFAULT 0
+)`);
+db.exec("CREATE INDEX IF NOT EXISTS torrents_by_channel ON torrents(channel_id)");
+// Apart from the list: file names and the .torrent itself can be megabytes.
+db.exec(`CREATE TABLE IF NOT EXISTS torrent_data (
+  torrent_id TEXT PRIMARY KEY REFERENCES torrents(id) ON DELETE CASCADE,
+  files      TEXT NOT NULL,
+  file       BLOB
+)`);
 db.exec(`CREATE TABLE IF NOT EXISTS playback (
   channel_id TEXT PRIMARY KEY REFERENCES channels(id) ON DELETE CASCADE,
   state      TEXT NOT NULL
@@ -266,6 +295,11 @@ db.exec(`CREATE TABLE IF NOT EXISTS code_repos (
 if (!db.prepare("SELECT 1 FROM instance_settings WHERE key = 'migration.stream_permission'").get()) {
   db.exec("UPDATE roles SET permissions = permissions | 32768 WHERE id = server_id AND (permissions & 64) != 0");
   db.prepare("INSERT INTO instance_settings (key, value) VALUES ('migration.stream_permission', 'done')").run();
+}
+// 0.14 added torrent rooms: public until someone changes it, so every @everyone sees and adds (decided 2026-12-03).
+if (!db.prepare("SELECT 1 FROM instance_settings WHERE key = 'migration.torrent_permissions'").get()) {
+  db.exec(`UPDATE roles SET permissions = permissions | ${(1 << 18) | (1 << 19)} WHERE id = server_id`);
+  db.prepare("INSERT INTO instance_settings (key, value) VALUES ('migration.torrent_permissions', 'done')").run();
 }
 
 type Row = Record<string, SQLInputValue>;

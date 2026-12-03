@@ -11,7 +11,7 @@ import { newId, secretId } from "../ids.ts";
 import { previewOf, previewsOf, readPreviewImage } from "../link-previews.ts";
 import { maxUploadBytes } from "../instance.ts";
 import { requireChannel, requireServer } from "../perms.ts";
-import { dmRecipientIds, getChannel, getChannels, getMessage, getMessages, getUser, isMember } from "../repo.ts";
+import { dmRecipientIds, getChannel, getChannels, getMessage, getMessages, getServer, getUser, isMember } from "../repo.ts";
 import { discardBlobs, readBlob, writeBlob } from "../uploads.ts";
 import { byteRange } from "../ranges.ts";
 import { uploadsRemoved } from "../playback.ts";
@@ -38,6 +38,7 @@ const patchChannel = z.object({
   position: z.number().int().min(0).optional(),
   messageTtlMs: z.union([z.null(), z.literal(MESSAGE_TTLS[0]), z.literal(MESSAGE_TTLS[1]), z.literal(MESSAGE_TTLS[2])]).optional(),
   categoryKind: z.enum(["mixed", "text", "voice"]).optional(),
+  torrentNetwork: z.enum(["full", "trackers", "off"]).optional(),
 });
 const moveBody = z.object({ parentId: z.string().max(64).nullable().optional(), beforeId: z.string().max(64).nullable() });
 const overwriteBody = z.object({
@@ -137,6 +138,10 @@ export function channelRoutes(app: FastifyInstance): void {
     if (parentId !== channel.parentId) requireCategoryAccepts(channel.serverId, parentId, channel.type);
     if (body.categoryKind !== undefined && channel.type !== "category") throw badRequest("Só categorias têm tipo");
     if (body.categoryKind && body.categoryKind !== "mixed") requireKindFits(channel.id, body.categoryKind);
+    if (body.torrentNetwork !== undefined && body.torrentNetwork !== channel.torrentNetwork) {
+      if (channel.type !== "torrent") throw badRequest("Só salas de torrent têm comunicação com a rede de torrents");
+      if (channel.createdBy !== userId && getServer(channel.serverId)?.ownerId !== userId) throw forbidden("Só quem criou a sala ou o dono do servidor muda a comunicação com a rede de torrents");
+    }
     // Only a new name or place is checked: rooms that already share a name keep being editable.
     if (((body.name !== undefined && body.name.trim() !== channel.name) || parentId !== channel.parentId) && !channel.temporary)
       requireFreeChannelName(channel.serverId, channel.type, body.name ?? channel.name, parentId, channel.id);
@@ -146,6 +151,7 @@ export function channelRoutes(app: FastifyInstance): void {
       if (body.parentId !== undefined && channel.type !== "category") run("UPDATE channels SET parent_id = ? WHERE id = ?", body.parentId, channel.id);
       if (body.position !== undefined) run("UPDATE channels SET position = ? WHERE id = ?", body.position, channel.id);
       if (body.categoryKind !== undefined) run("UPDATE channels SET category_kind = ? WHERE id = ?", body.categoryKind === "mixed" ? null : body.categoryKind, channel.id);
+      if (body.torrentNetwork !== undefined && channel.type === "torrent") run("UPDATE channels SET torrent_network = ? WHERE id = ?", body.torrentNetwork, channel.id);
       if (body.messageTtlMs !== undefined) {
         if (channel.type !== "text" && body.messageTtlMs !== null) throw badRequest("Só canais de texto apagam mensagens automaticamente");
         run("UPDATE channels SET message_ttl_ms = ? WHERE id = ?", body.messageTtlMs, channel.id);

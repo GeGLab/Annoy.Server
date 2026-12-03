@@ -17,9 +17,9 @@ COPY packages/protocol/package.json packages/protocol/package.json
 RUN npm ci --omit=dev
 
 FROM node:24-trixie-slim
-# git for code channels.
+# git for code channels; iproute2 checks that torrent traffic really leaves by the VPN interface.
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends ca-certificates git \
+  && apt-get install -y --no-install-recommends ca-certificates git iproute2 \
   && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=deps /app/node_modules node_modules

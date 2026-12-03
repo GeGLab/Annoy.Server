@@ -2,6 +2,7 @@ import { annoyName, annoyProfiles } from "./profiles.ts";
 import type {
   Attachment,
   CategoryKind,
+  TorrentNetwork,
   Channel,
   ChannelType,
   DmChannel,
@@ -50,6 +51,8 @@ interface ChannelRow {
   temporary?: number;
   message_ttl_ms?: number | null;
   category_kind?: CategoryKind | null;
+  torrent_network?: TorrentNetwork | null;
+  created_by?: string | null;
 }
 interface OverwriteRow {
   channel_id: string;
@@ -319,6 +322,7 @@ const toChannel = (r: ChannelRow, overwrites: Overwrite[]): Channel => ({
   ...(r.temporary ? { temporary: true } : {}),
   ...(r.message_ttl_ms ? { messageTtlMs: r.message_ttl_ms } : {}),
   ...(r.type === "category" && r.category_kind && r.category_kind !== "mixed" ? { categoryKind: r.category_kind } : {}),
+  ...(r.type === "torrent" ? { torrentNetwork: r.torrent_network ?? "full", ...(r.created_by && { createdBy: r.created_by }) } : {}),
 });
 
 export function getChannel(id: string): Channel | undefined {
