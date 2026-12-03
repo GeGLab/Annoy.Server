@@ -9,6 +9,7 @@ import { badRequest, conflict, forbidden, HttpError, notFound } from "./errors.t
 import { sendToChannel } from "./events.ts";
 import { newId } from "./ids.ts";
 import { requireChannel } from "./perms.ts";
+import { hiddenAmong, isHidden, notHiddenSql } from "./report-state.ts";
 import { getChannel, getUser } from "./repo.ts";
 import { serving } from "./slot.ts";
 import { fetchMetadata } from "./torrents/metadata.ts";
@@ -81,9 +82,10 @@ function torrentRoom(req: FastifyRequest, channelId: string): { userId: string; 
   if (channel.type !== "torrent") throw badRequest("Este canal não é de torrents");
   return { userId, channel, perms };
 }
-function torrentRow(channel: Channel, id: string): Row {
+function torrentRow(channel: Channel, id: string, perms?: number): Row {
   const row = one<Row>(`${SELECT} WHERE t.id = ? AND t.channel_id = ?`, id, channel.id);
-  if (!row) throw notFound("Torrent");
+  // A torrent hidden by reports is gone for everyone but the room's moderators.
+  if (!row || (perms !== undefined && !has(perms, Permission.MANAGE_MESSAGES) && isHidden("torrent", row.id))) throw notFound("Torrent");
   return row;
 }
 
@@ -262,15 +264,17 @@ const ORDER = {
 
 export function torrentRoutes(app: FastifyInstance): void {
   app.get<Params<"id">>("/channels/:id/torrents", async (req): Promise<TorrentPage> => {
-    const { channel } = torrentRoom(req, req.params.id);
+    const { channel, perms } = torrentRoom(req, req.params.id);
     const query = parse(listQuery, req.query);
     const search = `%${query.q.replace(/[\\%_]/g, "\\$&")}%`;
-    const where = "t.channel_id = ? AND (? = '' OR t.name LIKE ? ESCAPE '\\' OR t.description LIKE ? ESCAPE '\\' OR t.info_hash = lower(?) OR t.info_hash_v2 = lower(?))";
-    const params = [channel.id, query.q, search, search, query.q, query.q];
+    const moderator = has(perms, Permission.MANAGE_MESSAGES);
+    const where = "t.channel_id = ? AND (? = '' OR t.name LIKE ? ESCAPE '\\' OR t.description LIKE ? ESCAPE '\\' OR t.info_hash = lower(?) OR t.info_hash_v2 = lower(?))" + (moderator ? "" : ` AND ${notHiddenSql("torrent", "t.id")}`);
+    const params = [channel.id, query.q, search, search, query.q, query.q, ...(moderator ? [] : [channel.id])];
     const total = one<{ n: number }>(`SELECT COUNT(*) AS n FROM torrents t WHERE ${where}`, ...params)!.n;
     const rows = all<Row>(`${SELECT} WHERE ${where} ORDER BY ${ORDER[query.sort]} LIMIT ? OFFSET ?`, ...params, query.limit, query.offset);
     const next = query.offset + rows.length;
-    return { torrents: rows.map(toTorrent), nextOffset: next < total && rows.length ? next : null, total };
+    const hidden = moderator ? hiddenAmong("torrent", rows.map((r) => r.id)) : new Set<string>();
+    return { torrents: rows.map((r) => (hidden.has(r.id) ? { ...toTorrent(r), hidden: true } : toTorrent(r))), nextOffset: next < total && rows.length ? next : null, total };
   });
 
   app.post<Params<"id">>("/channels/:id/torrents", async (req): Promise<Torrent> => {
@@ -280,8 +284,8 @@ export function torrentRoutes(app: FastifyInstance): void {
   });
 
   app.get<Params<"id" | "torrentId">>("/channels/:id/torrents/:torrentId/files", async (req): Promise<TorrentFilePage> => {
-    const { channel } = torrentRoom(req, req.params.id);
-    const row = torrentRow(channel, req.params.torrentId);
+    const { channel, perms } = torrentRoom(req, req.params.id);
+    const row = torrentRow(channel, req.params.torrentId, perms);
     const { offset } = parse(filesQuery, req.query);
     const files = JSON.parse(one<{ files: string }>("SELECT files FROM torrent_data WHERE torrent_id = ?", row.id)?.files ?? "[]") as TorrentFile[];
     const page = files.slice(offset, offset + FILES_PAGE);
@@ -289,8 +293,8 @@ export function torrentRoutes(app: FastifyInstance): void {
   });
 
   app.get<Params<"id" | "torrentId">>("/channels/:id/torrents/:torrentId/file", async (req, reply) => {
-    const { channel } = torrentRoom(req, req.params.id);
-    const row = torrentRow(channel, req.params.torrentId);
+    const { channel, perms } = torrentRoom(req, req.params.id);
+    const row = torrentRow(channel, req.params.torrentId, perms);
     const file = one<{ file: Uint8Array | null }>("SELECT file FROM torrent_data WHERE torrent_id = ?", row.id)?.file;
     if (!file) throw notFound("Arquivo .torrent");
     return reply

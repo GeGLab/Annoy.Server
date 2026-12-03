@@ -1,4 +1,5 @@
 import { annoyName, annoyProfiles } from "./profiles.ts";
+import { hiddenAmong } from "./report-state.ts";
 import type {
   Attachment,
   CategoryKind,
@@ -382,9 +383,11 @@ export function hydrate(rows: MessageRow[]): Message[] {
   const users = getUsers(rows.map((r) => r.author_id));
   const ids = rows.map((r) => r.id);
   const atts = new Map<string, Attachment[]>();
-  for (const a of all<AttachmentRow>(`SELECT * FROM attachments WHERE message_id IN (${placeholders(ids.length)})`, ...ids)) {
+  const attachmentRows = all<AttachmentRow>(`SELECT * FROM attachments WHERE message_id IN (${placeholders(ids.length)})`, ...ids);
+  const hidden = hiddenAmong("file", attachmentRows.map((a) => a.id));
+  for (const a of attachmentRows) {
     const list = atts.get(a.message_id) ?? [];
-    list.push(toAttachment(a));
+    list.push(hidden.has(a.id) ? { ...toAttachment(a), hidden: true } : toAttachment(a));
     atts.set(a.message_id, list);
   }
   const reactions = new Map<string, { emoji: string; userIds: string[] }[]>();

@@ -443,3 +443,19 @@ if (!db.prepare("SELECT 1 FROM instance_settings WHERE key = 'migration.annoy_pr
     throw error;
   }
 }
+
+// Reports of shared files and torrents (reports.ts, decided 2026-12-03). item_id is an attachment id
+// (kind 'file') or a torrent id (kind 'torrent'); rows of items that are gone are swept by reports.ts.
+if (!(db.prepare("PRAGMA table_info(servers)").all() as { name: string }[]).some((c) => c.name === "report_threshold")) db.exec("ALTER TABLE servers ADD COLUMN report_threshold INTEGER");
+db.exec(`CREATE TABLE IF NOT EXISTS content_reports (
+  server_id   TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+  channel_id  TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+  kind        TEXT NOT NULL,
+  item_id     TEXT NOT NULL,
+  reporter_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  reason      TEXT NOT NULL,
+  details     TEXT NOT NULL DEFAULT '',
+  created_at  TEXT NOT NULL,
+  PRIMARY KEY (kind, item_id, reporter_id)
+)`);
+db.exec("CREATE INDEX IF NOT EXISTS content_reports_by_server ON content_reports(server_id, created_at)");

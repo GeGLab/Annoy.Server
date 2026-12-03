@@ -37,6 +37,8 @@ export interface Torrent {
   leechers: number | null;
   completed: number | null;
   checkedAt: string | null;
+  /** Hidden by reports; only moderators of the room still get it. */
+  hidden?: boolean;
 }
 
 export interface TorrentPage {

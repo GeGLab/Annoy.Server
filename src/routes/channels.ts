@@ -1,4 +1,5 @@
 import { ALL_PERMISSIONS, countryOf, has, hasMessages, LIMITS, linkUrl, MESSAGE_TTLS, parseMentions, Permission, type Channel, type ChannelFilePage, type LinkPreview, type Message } from "@annoy/protocol";
+import { isHidden, notHiddenSql } from "../report-state.ts";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { requireUser } from "../auth.ts";
@@ -213,12 +214,14 @@ export function channelRoutes(app: FastifyInstance): void {
   // Messages ---------------------------------------------------------------
 
   app.get<Params<"id">>("/channels/:id/files", async (req): Promise<ChannelFilePage> => {
-    const { channel } = requireChannel(req.params.id, requireUser(req));
+    const { channel, perms } = requireChannel(req.params.id, requireUser(req));
     if (channel.type !== "files") throw badRequest("Este canal não é de arquivos");
     const query = parse(fileListQuery, req.query);
     const search = "%" + query.q.replace(/[\\%_]/g, "\\$&") + "%";
-    const where = "a.message_id=m.id AND m.channel_id=? AND (?='' OR a.filename LIKE ? ESCAPE '\\' COLLATE NOCASE OR m.content LIKE ? ESCAPE '\\' COLLATE NOCASE OR u.username LIKE ? ESCAPE '\\' COLLATE NOCASE OR u.display_name LIKE ? ESCAPE '\\' COLLATE NOCASE)";
-    const params = [channel.id, query.q, search, search, search, search];
+    // Files hidden by reports stay listed only for the room's moderators.
+    const moderator = has(perms, Permission.MANAGE_MESSAGES);
+    const where = "a.message_id=m.id AND m.channel_id=? AND (?='' OR a.filename LIKE ? ESCAPE '\\' COLLATE NOCASE OR m.content LIKE ? ESCAPE '\\' COLLATE NOCASE OR u.username LIKE ? ESCAPE '\\' COLLATE NOCASE OR u.display_name LIKE ? ESCAPE '\\' COLLATE NOCASE)" + (moderator ? "" : " AND " + notHiddenSql("file", "a.id"));
+    const params = [channel.id, query.q, search, search, search, search, ...(moderator ? [] : [channel.id])];
     const total = one<{ total: number }>("SELECT COUNT(*) AS total FROM attachments a JOIN messages m ON m.id=a.message_id JOIN users u ON u.id=m.author_id WHERE " + where, ...params)?.total ?? 0;
     const order = query.sort === "name" ? "a.filename COLLATE NOCASE ASC, a.id ASC"
       : query.sort === "size" ? "a.size DESC, a.id ASC"
@@ -462,7 +465,8 @@ export function channelRoutes(app: FastifyInstance): void {
       req.params.id,
     );
     if (!row || !/^[0-9a-f]{32}$/.test(req.params.id)) throw notFound("Arquivo");
-    requireChannel(row.channel_id,user);
+    const { perms } = requireChannel(row.channel_id,user);
+    if (!has(perms, Permission.MANAGE_MESSAGES) && isHidden("file", req.params.id)) throw notFound("Arquivo");
     const inline = INLINE_TYPES.test(row.content_type);
     reply
       .header("Content-Type", inline ? row.content_type : "application/octet-stream")

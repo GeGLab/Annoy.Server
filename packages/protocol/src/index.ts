@@ -260,6 +260,8 @@ export interface Attachment {
   size: number;
   contentType: string;
   url: string;
+  /** Hidden by reports: only moderators of the room can still open it. */
+  hidden?: boolean;
 }
 
 export interface ChannelFile {
@@ -728,7 +730,7 @@ export type GatewayEvent =
         relationships: Relationship[];
         presences: Record<string, Presence>;
         activities?: Record<string, UserActivity[]>;
-        instance: { isAdmin: boolean; registration: RegistrationMode; voiceBackend: VoiceBackend; activityArtwork?: boolean; steamConnection?: boolean; serverOwnership?: boolean; developmentActivity?: boolean; directCalls?: boolean; socialProfiles?: boolean; groupActivity?: boolean; reactions?: boolean; /** A reaction can be a sticker link (POST /channels/:id/messages/:messageId/reactions). */ stickerReactions?: boolean; serverIcons?: boolean; /** Servers can have a fixed cover image (POST /servers/:id/banner, PATCH bannerUrl: null). */ serverBanners?: boolean; gifSearch?: boolean; /** Servers have their own sticker packs (/servers/:id/stickers). */ serverStickers?: boolean; presenceStatus?: boolean; manualPresence?: boolean; channelTypes?: boolean; /** POST /channels/:id/move reorders rooms; names are unique per type and place. */ channelOrder?: boolean; /** Torrent rooms: /channels/:id/torrents. */ torrents?: boolean; /** Categories can take only text or only voice rooms (Channel.categoryKind). */ categoryKinds?: boolean; codeChannels?: boolean; historyWindow?: boolean; messagePins?: boolean; /** Store integrations installed per server (/servers/:id/integrations). */ integrations?: boolean; /** Link cards: GET /channels/:id/messages/:messageId/previews and friends. */ linkPreviews?: boolean; /** PUT /servers/:id/read-state marks every visible channel read without fetching messages. */ serverReadState?: boolean; profileDetails?: boolean; extendedActivity?: boolean; /** Friends, DMs, status and direct calls live in the Annoy cloud, not on this server (TODO item 1). */ annoySocial?: boolean };
+        instance: { isAdmin: boolean; registration: RegistrationMode; voiceBackend: VoiceBackend; activityArtwork?: boolean; steamConnection?: boolean; serverOwnership?: boolean; developmentActivity?: boolean; directCalls?: boolean; socialProfiles?: boolean; groupActivity?: boolean; reactions?: boolean; /** A reaction can be a sticker link (POST /channels/:id/messages/:messageId/reactions). */ stickerReactions?: boolean; serverIcons?: boolean; /** Servers can have a fixed cover image (POST /servers/:id/banner, PATCH bannerUrl: null). */ serverBanners?: boolean; gifSearch?: boolean; /** Servers have their own sticker packs (/servers/:id/stickers). */ serverStickers?: boolean; presenceStatus?: boolean; manualPresence?: boolean; channelTypes?: boolean; /** POST /channels/:id/move reorders rooms; names are unique per type and place. */ channelOrder?: boolean; /** Torrent rooms: /channels/:id/torrents. */ torrents?: boolean; /** Reports of files and torrents: POST /channels/:id/reports, /servers/:id/reports. */ contentReports?: boolean; /** Categories can take only text or only voice rooms (Channel.categoryKind). */ categoryKinds?: boolean; codeChannels?: boolean; historyWindow?: boolean; messagePins?: boolean; /** Store integrations installed per server (/servers/:id/integrations). */ integrations?: boolean; /** Link cards: GET /channels/:id/messages/:messageId/previews and friends. */ linkPreviews?: boolean; /** PUT /servers/:id/read-state marks every visible channel read without fetching messages. */ serverReadState?: boolean; profileDetails?: boolean; extendedActivity?: boolean; /** Friends, DMs, status and direct calls live in the Annoy cloud, not on this server (TODO item 1). */ annoySocial?: boolean };
       };
     }
   | { t: "HEARTBEAT_ACK"; d: null }
@@ -764,6 +766,8 @@ export type GatewayEvent =
   | { t: "PLAYBACK_UPDATE"; d: PlaybackState }
   /** A torrent room changed (added, removed, metadata or seeders): read its list again. */
   | { t: "TORRENTS_UPDATE"; d: { channelId: string } }
+  /** Sent to a server's moderators when its reports change: read GET /servers/:id/reports again. */
+  | { t: "REPORTS_UPDATE"; d: { serverId: string } }
   /** A code channel's files (`paths`) or Git state changed. */
   | { t: "CODE_UPDATE"; d: { channelId: string; repo: CodeRepo; paths: string[]; by: string | null } };
 
@@ -932,3 +936,4 @@ export const LIMITS = {
 export * from "./integrations.ts";
 export * from "./link-preview.ts";
 export * from "./torrents.ts";
+export * from "./reports.ts";
