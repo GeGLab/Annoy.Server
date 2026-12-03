@@ -23,6 +23,7 @@ import { ensureAdminToken } from "./admin-control.ts";
 import { ignoredStoredSettings } from "./instance.ts";
 import { authRoutes } from "./routes/auth.ts";
 import { channelRoutes } from "./routes/channels.ts";
+import { startLinkPreviews } from "./link-previews.ts";
 import { discordAuthRoutes } from "./routes/discord-auth.ts";
 import { steamRoutes } from "./routes/steam.ts";
 import { importRoutes } from "./routes/import.ts";
@@ -92,6 +93,7 @@ const ignored = ignoredStoredSettings();
 if (ignored.length) app.log.warn(`Configurações salvas pelo app ignoradas (${ignored.join(", ")}): agora valem só as flags do .env (ANNOY_REGISTRATION, ANNOY_MAX_UPLOAD_MB, ANNOY_MAX_SERVERS_PER_USER).`);
 registerGateway(app);
 whenServing(startTempRooms);
+whenServing(startLinkPreviews);
 await app.register(
   async (api) => {
     authRoutes(api);

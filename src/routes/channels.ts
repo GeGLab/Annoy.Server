@@ -1,4 +1,4 @@
-import { ALL_PERMISSIONS, has, hasMessages, LIMITS, MESSAGE_TTLS, parseMentions, Permission, type Channel, type ChannelFilePage, type Message } from "@annoy/protocol";
+import { ALL_PERMISSIONS, countryOf, has, hasMessages, LIMITS, linkUrl, MESSAGE_TTLS, parseMentions, Permission, type Channel, type ChannelFilePage, type LinkPreview, type Message } from "@annoy/protocol";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { requireUser } from "../auth.ts";
@@ -8,6 +8,7 @@ import { sendToChannel, sendToUser, serverChanged } from "../events.ts";
 import { advanceRead, markLatestRead, messageWindow, readState } from "../history.ts";
 import { runMessageIntegration } from "../integrations.ts";
 import { newId, secretId } from "../ids.ts";
+import { previewOf, previewsOf, readPreviewImage } from "../link-previews.ts";
 import { maxUploadBytes } from "../instance.ts";
 import { requireChannel, requireServer } from "../perms.ts";
 import { dmRecipientIds, getChannel, getChannels, getMessage, getMessages, getUser, isMember } from "../repo.ts";
@@ -47,6 +48,7 @@ const overwriteBody = z.object({
 const messageBody = z.object({
   content: z.string().max(LIMITS.messageMax),
   replyToId: z.string().nullable().optional(),
+  previewsOff: z.boolean().optional(),
 });
 const reactionBody = z.object({ reaction: z.string().min(1).max(STICKER_REACTION_MAX), add: z.boolean() });
 const editBody = z.object({ content: z.string().min(1).max(LIMITS.messageMax) });
@@ -311,7 +313,7 @@ export function channelRoutes(app: FastifyInstance): void {
     const { fields, files } = req.isMultipart() ? await readMultipart(req) : { fields: req.body as Record<string, unknown>, files: [] };
     try {
       if (files.length > 0 && !has(perms, Permission.ATTACH_FILES)) throw forbidden("Sem permissão para anexar arquivos");
-      const body = parse(messageBody, { content: fields.content ?? "", replyToId: fields.replyToId || null });
+      const body = parse(messageBody, { content: fields.content ?? "", replyToId: fields.replyToId || null, previewsOff: fields.previewsOff === true || fields.previewsOff === "true" });
       const content = body.content.trim();
       if (!content && files.length === 0) throw badRequest("Mensagem vazia");
       if (channel.type === "files" && files.length === 0) throw badRequest("Envie ao menos um arquivo neste canal");
@@ -320,7 +322,7 @@ export function channelRoutes(app: FastifyInstance): void {
       const id = newId();
       tx(() => {
         run(
-          "INSERT INTO messages (id, channel_id, author_id, content, created_at, reply_to_id, mention_ids, mentions_everyone) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+          "INSERT INTO messages (id, channel_id, author_id, content, created_at, reply_to_id, mention_ids, mentions_everyone, previews_off) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
           id,
           channel.id,
           userId,
@@ -329,6 +331,7 @@ export function channelRoutes(app: FastifyInstance): void {
           replyToId,
           JSON.stringify(mentions.ids),
           mentions.everyone ? 1 : 0,
+          body.previewsOff ? 1 : 0,
         );
         for (const f of files) {
           run("INSERT INTO attachments (id, message_id, filename, size, content_type) VALUES (?, ?, ?, ?, ?)", f.id, id, f.filename, f.size, f.contentType);
@@ -379,6 +382,45 @@ export function channelRoutes(app: FastifyInstance): void {
     uploadsRemoved(channel, message.attachments.map((a) => a.id));
     sendToChannel(channel, { t: "MESSAGE_DELETE", d: { channelId: channel.id, messageId: message.id } });
     return {};
+  });
+
+  // Link cards. Only links of a message the reader can open are fetched this way, old messages included.
+  app.get<Params<"id" | "messageId">>("/channels/:id/messages/:messageId/previews", async (req): Promise<LinkPreview[]> => {
+    const userId = requireUser(req);
+    const { channel } = requireChannel(req.params.id, userId);
+    const message = getMessage(req.params.messageId);
+    if (!message || message.channelId !== channel.id) throw notFound("Mensagem");
+    return message.previewsOff ? [] : previewsOf(message.content, userId, countryOf((req.query as { country?: unknown }).country));
+  });
+  // The author, or who manages messages, takes the cards off a message for everyone.
+  app.delete<Params<"id" | "messageId">>("/channels/:id/messages/:messageId/previews", async (req) => {
+    const userId = requireUser(req);
+    const { channel, perms } = requireChannel(req.params.id, userId);
+    const message = getMessage(req.params.messageId);
+    if (!message || message.channelId !== channel.id) throw notFound("Mensagem");
+    if (message.author.id !== userId && (channel.type === "dm" || !has(perms, Permission.MANAGE_MESSAGES))) throw forbidden();
+    run("UPDATE messages SET previews_off = 1 WHERE id = ?", message.id);
+    const updated = getMessage(message.id)!;
+    sendToChannel(channel, { t: "MESSAGE_UPDATE", d: updated });
+    return updated;
+  });
+  // What the composer shows before sending.
+  app.post<Params<"id">>("/channels/:id/link-preview", async (req): Promise<{ preview: LinkPreview | null }> => {
+    const userId = requireUser(req);
+    requireChannel(req.params.id, userId, Permission.SEND_MESSAGES);
+    const { url, country } = parse(z.object({ url: z.string().max(2048), country: z.string().max(2).optional() }), req.body);
+    if (!linkUrl(url)) throw badRequest("Link inválido");
+    return { preview: await previewOf(url, userId, countryOf(country)) };
+  });
+  // Public like the stickers: a copy of a picture that was already public on the linked site.
+  app.get<Params<"id">>("/link-previews/:id.webp", async (req, reply) => {
+    const bytes = await readPreviewImage(req.params.id);
+    return reply
+      .type("image/webp")
+      .header("X-Content-Type-Options", "nosniff")
+      .header("Cache-Control", "public, max-age=604800, immutable")
+      .header("Content-Security-Policy", "sandbox; default-src 'none'")
+      .send(bytes);
   });
 
   // Idempotent reactions: one vote per user/emoji; channel access is always rechecked.

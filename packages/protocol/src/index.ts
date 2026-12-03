@@ -276,6 +276,8 @@ export interface Message {
   reactions?: { emoji: string; userIds: string[] }[];
   /** Written by an integration installed on the server; shown as the author. `author` is who called it. */
   integration?: MessageIntegration | null;
+  /** The author sent it without link previews, or someone removed them. */
+  previewsOff?: boolean;
 }
 export interface MessageIntegration { id: string; name: string; iconUrl: string | null }
 /** An integration installed on a server (GET /servers/:id/integrations). The API key never leaves the server. */
@@ -712,7 +714,7 @@ export type GatewayEvent =
         relationships: Relationship[];
         presences: Record<string, Presence>;
         activities?: Record<string, UserActivity[]>;
-        instance: { isAdmin: boolean; registration: RegistrationMode; voiceBackend: VoiceBackend; activityArtwork?: boolean; steamConnection?: boolean; serverOwnership?: boolean; developmentActivity?: boolean; directCalls?: boolean; socialProfiles?: boolean; groupActivity?: boolean; reactions?: boolean; /** A reaction can be a sticker link (POST /channels/:id/messages/:messageId/reactions). */ stickerReactions?: boolean; serverIcons?: boolean; /** Servers can have a fixed cover image (POST /servers/:id/banner, PATCH bannerUrl: null). */ serverBanners?: boolean; gifSearch?: boolean; /** Servers have their own sticker packs (/servers/:id/stickers). */ serverStickers?: boolean; presenceStatus?: boolean; manualPresence?: boolean; channelTypes?: boolean; /** POST /channels/:id/move reorders rooms; names are unique per type and place. */ channelOrder?: boolean; /** Categories can take only text or only voice rooms (Channel.categoryKind). */ categoryKinds?: boolean; codeChannels?: boolean; historyWindow?: boolean; messagePins?: boolean; /** Store integrations installed per server (/servers/:id/integrations). */ integrations?: boolean; /** PUT /servers/:id/read-state marks every visible channel read without fetching messages. */ serverReadState?: boolean; profileDetails?: boolean; extendedActivity?: boolean; /** Friends, DMs, status and direct calls live in the Annoy cloud, not on this server (TODO item 1). */ annoySocial?: boolean };
+        instance: { isAdmin: boolean; registration: RegistrationMode; voiceBackend: VoiceBackend; activityArtwork?: boolean; steamConnection?: boolean; serverOwnership?: boolean; developmentActivity?: boolean; directCalls?: boolean; socialProfiles?: boolean; groupActivity?: boolean; reactions?: boolean; /** A reaction can be a sticker link (POST /channels/:id/messages/:messageId/reactions). */ stickerReactions?: boolean; serverIcons?: boolean; /** Servers can have a fixed cover image (POST /servers/:id/banner, PATCH bannerUrl: null). */ serverBanners?: boolean; gifSearch?: boolean; /** Servers have their own sticker packs (/servers/:id/stickers). */ serverStickers?: boolean; presenceStatus?: boolean; manualPresence?: boolean; channelTypes?: boolean; /** POST /channels/:id/move reorders rooms; names are unique per type and place. */ channelOrder?: boolean; /** Categories can take only text or only voice rooms (Channel.categoryKind). */ categoryKinds?: boolean; codeChannels?: boolean; historyWindow?: boolean; messagePins?: boolean; /** Store integrations installed per server (/servers/:id/integrations). */ integrations?: boolean; /** Link cards: GET /channels/:id/messages/:messageId/previews and friends. */ linkPreviews?: boolean; /** PUT /servers/:id/read-state marks every visible channel read without fetching messages. */ serverReadState?: boolean; profileDetails?: boolean; extendedActivity?: boolean; /** Friends, DMs, status and direct calls live in the Annoy cloud, not on this server (TODO item 1). */ annoySocial?: boolean };
       };
     }
   | { t: "HEARTBEAT_ACK"; d: null }
@@ -912,3 +914,4 @@ export const LIMITS = {
 } as const;
 
 export * from "./integrations.ts";
+export * from "./link-preview.ts";

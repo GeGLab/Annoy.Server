@@ -89,7 +89,7 @@ Tudo é por variável de ambiente; veja [`.env.example`](.env.example) e a
 - `ANNOY_DATA_DIR`: onde ficam o banco, os anexos e as fotos de perfil. É a pasta do backup.
 - `ANNOY_PUBLIC_URL`: endereço externo da instância; configure ao usar um proxy.
 - `ANNOY_ACCOUNT_MODE`: `global` (contas Annoy, padrão) ou `local`. Nunca os dois. Com `global`, amigos, DMs, status e chamadas privadas ficam na nuvem Annoy, fora do servidor: as rotas antigas respondem 410 e, na primeira inicialização, as DMs e amizades que o servidor guardava são apagadas uma vez. Com `local`, tudo continua no servidor.
-- `ANNOY_MIN_CLIENT_VERSION`: versão mínima do app (padrão `0.9.0`). Versões antigas pedem atualização.
+- `ANNOY_MIN_CLIENT_VERSION`: versão mínima do app (padrão `0.13.3-alpha.1`). Versões antigas pedem atualização.
 - `ANNOY_TRUSTED_PROXIES`: IPs/CIDRs dos seus proxies TLS, confiáveis para o IP real do cliente.
 
 

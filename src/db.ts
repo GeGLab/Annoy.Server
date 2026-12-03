@@ -389,6 +389,10 @@ db.exec(`CREATE TABLE IF NOT EXISTS server_integrations (
 )`);
 if (!(db.prepare("PRAGMA table_info(messages)").all() as { name: string }[]).some((c) => c.name === "integration")) db.exec("ALTER TABLE messages ADD COLUMN integration TEXT");
 
+// Link cards (link-previews.ts). The key is the link's SHA-256; data is null when the site gave nothing.
+if (!(db.prepare("PRAGMA table_info(messages)").all() as { name: string }[]).some((c) => c.name === "previews_off")) db.exec("ALTER TABLE messages ADD COLUMN previews_off INTEGER NOT NULL DEFAULT 0");
+db.exec("CREATE TABLE IF NOT EXISTS link_previews (key TEXT PRIMARY KEY, data TEXT, fetched_at INTEGER NOT NULL)");
+
 // Profiles of Annoy accounts live only in usersannoy (decided 2026-11-26): the copy this server kept
 // (name, photo, bio) and the server @username go. The username column keeps an internal key
 // ("annoy.<id>") that never leaves the server. The photo files are removed at start (index.ts).
