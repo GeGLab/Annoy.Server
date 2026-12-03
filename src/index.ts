@@ -35,6 +35,7 @@ import { profileRoutes } from "./routes/profiles.ts";
 import { codeRoutes } from "./code.ts";
 import { playbackRoutes } from "./playback.ts";
 import { startTorrents, torrentRoutes } from "./torrents.ts";
+import { reportRoutes, sweepReports } from "./reports.ts";
 import { startTempRooms, tempRoomRoutes } from "./rooms.ts";
 import { startVoice, stopVoice, voiceAddresses } from "./voice-backend.ts";
 
@@ -96,6 +97,7 @@ registerGateway(app);
 whenServing(startTempRooms);
 whenServing(startLinkPreviews);
 whenServing(startTorrents);
+whenServing(sweepReports);
 await app.register(
   async (api) => {
     authRoutes(api);
@@ -118,6 +120,7 @@ await app.register(
     playbackRoutes(api);
     codeRoutes(api);
     torrentRoutes(api);
+    reportRoutes(api);
     tempRoomRoutes(api);
     await api.register(adminRoutes);
   },
